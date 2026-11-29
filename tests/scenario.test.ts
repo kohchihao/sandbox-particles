@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/core/sim';
+import { CHUNK_SHIFT } from '../src/core/world';
 import { ASH } from '../src/materials/ash';
 import { FIRE } from '../src/materials/fire';
 import { OIL } from '../src/materials/oil';
@@ -8,6 +9,7 @@ import { installReactions, reactions } from '../src/materials/reactions';
 import { EMPTY, SAND } from '../src/materials/sand';
 import { SMOKE } from '../src/materials/smoke';
 import { STEAM } from '../src/materials/steam';
+import { VOID } from '../src/materials/void';
 import { WATER } from '../src/materials/water';
 import { WALL } from '../src/materials/wall';
 import { WOOD } from '../src/materials/wood';
@@ -502,6 +504,93 @@ describe('reactions', () => {
     sim.step(1000);
     expect(countId(sim, FIRE)).toBe(0);
     expect(countId(sim, SMOKE)).toBe(0);
+  });
+});
+
+function chunkAwakeAt(sim: Simulation, x: number, y: number): number {
+  const { world } = sim;
+  return world.awake[(y >>> CHUNK_SHIFT) * world.chunkCols + (x >>> CHUNK_SHIFT)]!;
+}
+
+describe('void', () => {
+  it('clears sand that sits on it in one step and leaves wall and void alone', () => {
+    const { sim, region } = loadPicture(
+      `
+      .s..
+      #vv.
+      ....
+      `,
+      { seed: 1, x: 20, y: 20 },
+    );
+    sim.step(1);
+    expectPicture(
+      sim,
+      `
+      ....
+      #vv.
+      ....
+      `,
+      region,
+    );
+  });
+
+  it('eats plant, wood, and ice even though they are static', () => {
+    const { sim, region } = loadPicture(
+      `
+      .p.
+      ivd
+      ...
+      `,
+      { seed: 2, x: 20, y: 20 },
+    );
+    sim.step(1);
+    expectPicture(
+      sim,
+      `
+      ...
+      .v.
+      ...
+      `,
+      region,
+    );
+  });
+
+  it('wakes from sleep and eats sand that falls onto it later', () => {
+    const sim = new Simulation(3);
+    for (let x = 32; x < 48; x++) sim.setCell(x, 149, WALL);
+    sim.setCell(40, 148, VOID);
+    sim.step(5);
+    expect(chunkAwakeAt(sim, 40, 148), 'void chunk never slept').toBe(0);
+
+    for (let y = 100; y < 120; y++) sim.setCell(40, y, SAND);
+    sim.step(200);
+    expect(countId(sim, SAND)).toBe(0);
+    expect(sim.world.type[sim.world.index(40, 148)]).toBe(VOID);
+    expect(countId(sim, VOID)).toBe(1);
+    expect(countId(sim, WALL)).toBe(16);
+  });
+
+  it('keeps every void cell in place under a pile of sand', () => {
+    const { sim, region } = loadPicture(
+      `
+      ssssssss
+      ssssssss
+      ........
+      ..v..v..
+      ########
+      `,
+      { seed: 4, x: 60, onFloor: true },
+    );
+    sim.step(300);
+    const { world } = sim;
+    for (let y = 0; y < region.height; y++) {
+      for (let x = 0; x < region.width; x++) {
+        const id = world.type[world.index(region.x + x, region.y + y)]!;
+        const isVoidSpot = y === 3 && (x === 2 || x === 5);
+        expect(id === VOID, `(${x}, ${y})`).toBe(isVoidSpot);
+      }
+    }
+    expect(countId(sim, WALL)).toBe(8);
   });
 });
 

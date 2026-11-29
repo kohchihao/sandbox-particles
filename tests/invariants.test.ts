@@ -11,6 +11,7 @@ import { reactions } from '../src/materials/reactions';
 import { materialById, materials } from '../src/materials/registry';
 import { EMPTY, SAND } from '../src/materials/sand';
 import { SNOW } from '../src/materials/snow';
+import { VOID } from '../src/materials/void';
 import { WALL } from '../src/materials/wall';
 import { WATER } from '../src/materials/water';
 import { hashGrid } from './hashGrid';
@@ -94,6 +95,14 @@ describe('invariants', () => {
     expect(wallCoordinates(sim.world)).toEqual(before);
   });
 
+  it('void cells never move and are never created or eaten', () => {
+    const sim = sprinkle(12345, 2);
+    const before = idCoordinates(sim.world, VOID);
+    expect(before.length).toBeGreaterThan(0);
+    sim.step(1000);
+    expect(idCoordinates(sim.world, VOID)).toEqual(before);
+  });
+
   it('wakes a sleeping chunk the same way as a grid that never sleeps', () => {
     for (const seed of [1, 5, 12]) {
       const sleeping = new Simulation(seed);
@@ -139,6 +148,10 @@ describe('invariants', () => {
         [176, 95, SNOW],
         [175, 95, SNOW],
         [176, 96, SNOW],
+        // Void on the empty row and inside the sleeping pile, where it starts eating at once.
+        [32, 95, VOID],
+        [31, 95, VOID],
+        [32, 96, VOID],
       ];
       for (const [x, y] of paints) {
         expect(chunkAwake(sleeping.world, x, y), `seed ${seed} (${x},${y}) was already awake`).toBe(0);
@@ -186,6 +199,11 @@ function reactingIds(): Set<number> {
     if (material.decay) ids.add(material.decay);
   }
   for (const id of thermalProducts()) ids.add(id);
+  // Void deletes every neighbour that is not one of these fixtures.
+  const voidImmune = new Set<number>([EMPTY, WALL, VOID]);
+  if (materials.some((material) => material.id === VOID)) {
+    for (const material of materials) if (!voidImmune.has(material.id)) ids.add(material.id);
+  }
   return ids;
 }
 
@@ -244,10 +262,14 @@ function sandChunkAsleep(world: World): boolean {
 }
 
 function wallCoordinates(world: World): string[] {
+  return idCoordinates(world, WALL);
+}
+
+function idCoordinates(world: World, id: number): string[] {
   const found: string[] = [];
   for (let y = 0; y < world.height; y++) {
     for (let x = 0; x < world.width; x++) {
-      if (world.type[world.index(x, y)] === WALL) found.push(`${x},${y}`);
+      if (world.type[world.index(x, y)] === id) found.push(`${x},${y}`);
     }
   }
   return found;
