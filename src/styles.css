@@ -132,9 +132,9 @@ canvas {
     gap: 4px;
   }
 
-  /* Fifteen swatches (fourteen materials plus eraser) in three rows on a phone. */
+  /* Eighteen swatches (seventeen materials plus eraser) in three rows on a phone. */
   .toolbar-materials {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .toolbar-materials .tool {

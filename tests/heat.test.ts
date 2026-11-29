@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/core/sim';
 import { CHUNK_SHIFT } from '../src/core/world';
+import { FIRE } from '../src/materials/fire';
+import { GLASS } from '../src/materials/glass';
 import { ICE } from '../src/materials/ice';
 import { LAVA } from '../src/materials/lava';
 import { materialById } from '../src/materials/registry';
+import { SAND } from '../src/materials/sand';
 import { SNOW } from '../src/materials/snow';
 import { STEAM } from '../src/materials/steam';
 import { STONE } from '../src/materials/stone';
@@ -192,6 +195,63 @@ describe('heat', () => {
     const cy = iceY >>> CHUNK_SHIFT;
     expect(sim.world.awake[cy * sim.world.chunkCols + cx]).toBe(0);
     expect(countId(sim, ICE)).toBe(2);
+  });
+
+  // A lone lava cell and a sand cell share heat evenly and level off near 300, under the
+  // 400 line. A pool keeps feeding the contact cell, the way painted lava does.
+  it('melts sand resting on lava into glass within 20 steps', () => {
+    const { sim, region } = loadPicture(
+      `
+      #######
+      #..s..#
+      #lllll#
+      #lllll#
+      #######
+      `,
+      { seed: 6, x: 20, y: 20 },
+    );
+    const sandAt = sim.world.index(region.x + 3, region.y + 1);
+    expect(sim.world.type[sandAt]).toBe(SAND);
+    let steps = 0;
+    while (steps < 20 && sim.world.type[sandAt] !== GLASS) {
+      sim.step(1);
+      steps += 1;
+    }
+    expect(sim.world.type[sandAt], `after ${steps} steps`).toBe(GLASS);
+    expect(countId(sim, SAND)).toBe(0);
+  });
+
+  it('leaves the same sand alone for 200 steps with no heat source', () => {
+    const { sim, region } = loadPicture(
+      `
+      #######
+      #..s..#
+      #nnnnn#
+      #nnnnn#
+      #######
+      `,
+      { seed: 6, x: 20, y: 20 },
+    );
+    sim.step(200);
+    expect(sim.world.type[sim.world.index(region.x + 3, region.y + 1)]).toBe(SAND);
+    expect(countId(sim, SAND)).toBe(1);
+    expect(countId(sim, GLASS)).toBe(0);
+  });
+
+  it('melts sand under a flame that cannot rise away within the fire lifetime', () => {
+    const { sim, region } = loadPicture(
+      `
+      ###
+      #f#
+      #s#
+      ###
+      `,
+      { seed: 7, x: 20, y: 20 },
+    );
+    const sandAt = sim.world.index(region.x + 1, region.y + 2);
+    sim.step(64);
+    expect(sim.world.type[sandAt]).toBe(GLASS);
+    expect(countId(sim, FIRE) + countId(sim, SAND)).toBeLessThanOrEqual(1);
   });
 
   it('leaves every temperature byte at 0 in the six original scenes', () => {

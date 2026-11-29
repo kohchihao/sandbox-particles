@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { Simulation } from '../src/core/sim';
 import { CHUNK_SHIFT, World } from '../src/core/world';
+import { CLONER } from '../src/materials/cloner';
 import { FIRE } from '../src/materials/fire';
+import { GLASS } from '../src/materials/glass';
 import { thermalProducts } from '../src/materials/heat';
 import { ICE } from '../src/materials/ice';
 import { LAVA } from '../src/materials/lava';
@@ -11,6 +13,7 @@ import { reactions } from '../src/materials/reactions';
 import { materialById, materials } from '../src/materials/registry';
 import { EMPTY, SAND } from '../src/materials/sand';
 import { SNOW } from '../src/materials/snow';
+import { VOID } from '../src/materials/void';
 import { WALL } from '../src/materials/wall';
 import { WATER } from '../src/materials/water';
 import { hashGrid } from './hashGrid';
@@ -87,11 +90,25 @@ describe('invariants', () => {
   });
 
   it('walls never move', () => {
+    // Cloners may add new walls and glass. Every one that was there must still be there.
     const sim = sprinkle(12345, 2);
-    const before = wallCoordinates(sim.world);
-    expect(before.length).toBeGreaterThan(0);
+    const before = [WALL, GLASS].map((id) => idCoordinates(sim.world, id));
+    for (const spots of before) expect(spots.length).toBeGreaterThan(0);
     sim.step(1000);
-    expect(wallCoordinates(sim.world)).toEqual(before);
+    [WALL, GLASS].forEach((id, n) => {
+      const after = new Set(idCoordinates(sim.world, id));
+      for (const spot of before[n]!) expect(after.has(spot), `id ${id} at ${spot}`).toBe(true);
+    });
+  });
+
+  it('void and cloner cells never move and are never created or removed', () => {
+    const sim = sprinkle(12345, 2);
+    for (const id of [VOID, CLONER]) {
+      expect(idCoordinates(sim.world, id).length, `id ${id}`).toBeGreaterThan(0);
+    }
+    const before = [VOID, CLONER].map((id) => idCoordinates(sim.world, id));
+    sim.step(1000);
+    expect([VOID, CLONER].map((id) => idCoordinates(sim.world, id))).toEqual(before);
   });
 
   it('wakes a sleeping chunk the same way as a grid that never sleeps', () => {
@@ -139,6 +156,17 @@ describe('invariants', () => {
         [176, 95, SNOW],
         [175, 95, SNOW],
         [176, 96, SNOW],
+        // Void on the empty row and inside the sleeping pile, where it starts eating at once.
+        [32, 95, VOID],
+        [31, 95, VOID],
+        [32, 96, VOID],
+        // Cloners on the row above (unlatched until sand is beside them) and in the pile.
+        [64, 95, CLONER],
+        [63, 95, CLONER],
+        [64, 96, CLONER],
+        [96, 95, GLASS],
+        [95, 95, GLASS],
+        [96, 96, GLASS],
       ];
       for (const [x, y] of paints) {
         expect(chunkAwake(sleeping.world, x, y), `seed ${seed} (${x},${y}) was already awake`).toBe(0);
@@ -186,6 +214,16 @@ function reactingIds(): Set<number> {
     if (material.decay) ids.add(material.decay);
   }
   for (const id of thermalProducts()) ids.add(id);
+  // Void deletes every neighbour that is not one of these fixtures.
+  const voidImmune = new Set<number>([EMPTY, WALL, GLASS, VOID, CLONER]);
+  if (materials.some((material) => material.id === VOID)) {
+    for (const material of materials) if (!voidImmune.has(material.id)) ids.add(material.id);
+  }
+  // A cloner copies any id except empty, void, and cloner, walls included.
+  const unlatchable = new Set<number>([EMPTY, VOID, CLONER]);
+  if (materials.some((material) => material.id === CLONER)) {
+    for (const material of materials) if (!unlatchable.has(material.id)) ids.add(material.id);
+  }
   return ids;
 }
 
@@ -243,11 +281,11 @@ function sandChunkAsleep(world: World): boolean {
   return false;
 }
 
-function wallCoordinates(world: World): string[] {
+function idCoordinates(world: World, id: number): string[] {
   const found: string[] = [];
   for (let y = 0; y < world.height; y++) {
     for (let x = 0; x < world.width; x++) {
-      if (world.type[world.index(x, y)] === WALL) found.push(`${x},${y}`);
+      if (world.type[world.index(x, y)] === id) found.push(`${x},${y}`);
     }
   }
   return found;

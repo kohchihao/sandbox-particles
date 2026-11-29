@@ -32,13 +32,32 @@ const flowById = new Uint8Array(256);
 /** Powder with no reaction and no lifetime. The step loop inlines these. */
 const simplePowder = new Uint8Array(256);
 
+/** Per-cell step for a material that does not follow an archetype. Stamps its own clock. */
+export type CustomUpdate = (world: World, x: number, y: number, rng: Rng, frame: number) => void;
+/** Same contract as `cellRestCost`: `null` while the cell still has work, else its RNG draws. */
+export type CustomRestCost = (world: World, x: number, y: number) => number | null;
+
+/** 1 when the id defines `update`. The step loop calls that instead of an archetype. */
+const customById = new Uint8Array(256);
+const updateById: Array<CustomUpdate | undefined> = [];
+const restCostById: Array<CustomRestCost | undefined> = [];
+
 export function bindDispatch(
-  materials: readonly { id: number; archetype: Archetype; flow?: number }[],
+  materials: readonly {
+    id: number;
+    archetype: Archetype;
+    flow?: number;
+    update?: CustomUpdate;
+    restCost?: CustomRestCost;
+  }[],
   aftermath: Uint8Array,
 ): void {
   archById.fill(0);
   flowById.fill(0);
   simplePowder.fill(0);
+  customById.fill(0);
+  updateById.length = 0;
+  restCostById.length = 0;
   let reach = 1;
   for (const material of materials) {
     const arch =
@@ -50,6 +69,12 @@ export function bindDispatch(
             ? ARCH_STATIC
             : ARCH_POWDER;
     archById[material.id] = arch;
+    if (material.update) {
+      customById[material.id] = 1;
+      updateById[material.id] = material.update;
+      restCostById[material.id] = material.restCost;
+      continue;
+    }
     if (material.archetype === 'liquid') {
       const flow = material.flow ?? 0;
       flowById[material.id] = flow;
@@ -363,6 +388,11 @@ function scanRange(
       clock[i] = frame;
       continue;
     }
+    if (customById[id] === 1) {
+      // Custom materials run their own contact logic and skip reactions and heat.
+      updateById[id]!(world, x, y, rng, frame);
+      continue;
+    }
     const arch = archById[id]!;
     if (arch === 0) continue;
     stepArchetype(
@@ -451,6 +481,11 @@ function trySleep(world: World, chunk: number): boolean {
 function cellRestCost(world: World, x: number, y: number): number | null {
   const id = world.type[y * world.width + x]!;
   if (id === 0) return 0;
+  if (customById[id] === 1) {
+    // No `restCost` means the cell can never prove it is idle, so the chunk stays awake.
+    const rest = restCostById[id];
+    return rest ? rest(world, x, y) : null;
+  }
   if (hasLifetime(id)) return null;
   // A temperature that can still change has to run the real update. The rest
   // path only replays RNG draws, so it cannot conduct or cross a threshold.
