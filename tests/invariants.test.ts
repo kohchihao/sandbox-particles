@@ -4,6 +4,7 @@ import { Simulation } from '../src/core/sim';
 import { CHUNK_SHIFT, World } from '../src/core/world';
 import { CLONER } from '../src/materials/cloner';
 import { FIRE } from '../src/materials/fire';
+import { GLASS } from '../src/materials/glass';
 import { thermalProducts } from '../src/materials/heat';
 import { ICE } from '../src/materials/ice';
 import { LAVA } from '../src/materials/lava';
@@ -89,13 +90,15 @@ describe('invariants', () => {
   });
 
   it('walls never move', () => {
-    // Cloners may add new walls. Every wall that was there must still be a wall.
+    // Cloners may add new walls and glass. Every one that was there must still be there.
     const sim = sprinkle(12345, 2);
-    const before = wallCoordinates(sim.world);
-    expect(before.length).toBeGreaterThan(0);
+    const before = [WALL, GLASS].map((id) => idCoordinates(sim.world, id));
+    for (const spots of before) expect(spots.length).toBeGreaterThan(0);
     sim.step(1000);
-    const after = new Set(wallCoordinates(sim.world));
-    for (const spot of before) expect(after.has(spot), `wall at ${spot}`).toBe(true);
+    [WALL, GLASS].forEach((id, n) => {
+      const after = new Set(idCoordinates(sim.world, id));
+      for (const spot of before[n]!) expect(after.has(spot), `id ${id} at ${spot}`).toBe(true);
+    });
   });
 
   it('void and cloner cells never move and are never created or removed', () => {
@@ -161,6 +164,9 @@ describe('invariants', () => {
         [64, 95, CLONER],
         [63, 95, CLONER],
         [64, 96, CLONER],
+        [96, 95, GLASS],
+        [95, 95, GLASS],
+        [96, 96, GLASS],
       ];
       for (const [x, y] of paints) {
         expect(chunkAwake(sleeping.world, x, y), `seed ${seed} (${x},${y}) was already awake`).toBe(0);
@@ -209,7 +215,7 @@ function reactingIds(): Set<number> {
   }
   for (const id of thermalProducts()) ids.add(id);
   // Void deletes every neighbour that is not one of these fixtures.
-  const voidImmune = new Set<number>([EMPTY, WALL, VOID, CLONER]);
+  const voidImmune = new Set<number>([EMPTY, WALL, GLASS, VOID, CLONER]);
   if (materials.some((material) => material.id === VOID)) {
     for (const material of materials) if (!voidImmune.has(material.id)) ids.add(material.id);
   }
@@ -273,10 +279,6 @@ function sandChunkAsleep(world: World): boolean {
     }
   }
   return false;
-}
-
-function wallCoordinates(world: World): string[] {
-  return idCoordinates(world, WALL);
 }
 
 function idCoordinates(world: World, id: number): string[] {

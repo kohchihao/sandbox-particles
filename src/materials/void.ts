@@ -1,6 +1,7 @@
 import type { Rng } from '../core/rng';
 import type { World } from '../core/world';
 import type { MaterialDef } from './registry';
+import { GLASS } from './glass';
 import { writeMaterial } from './reactions';
 import { EMPTY } from './sand';
 import { WALL } from './wall';
@@ -23,6 +24,7 @@ immune[EMPTY] = 1;
 immune[WALL] = 1;
 immune[VOID] = 1;
 immune[CLONER] = 1;
+immune[GLASS] = 1;
 
 function eats(id: number): boolean {
   return immune[id] === 0;

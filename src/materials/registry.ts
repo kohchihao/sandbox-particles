@@ -3,6 +3,7 @@ import { ash } from './ash';
 import { cloner } from './cloner';
 import { fire } from './fire';
 import { installHeat } from './heat';
+import { glass } from './glass';
 import { ice } from './ice';
 import { lava } from './lava';
 import { oil } from './oil';
@@ -82,6 +83,7 @@ export const materials: readonly MaterialDef[] = [
   snow,
   voidMaterial,
   cloner,
+  glass,
 ];
 
 const byId: Array<MaterialDef | undefined> = [];

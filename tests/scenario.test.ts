@@ -4,6 +4,7 @@ import { CHUNK_SHIFT } from '../src/core/world';
 import { ASH } from '../src/materials/ash';
 import { CLONER } from '../src/materials/cloner';
 import { FIRE } from '../src/materials/fire';
+import { GLASS } from '../src/materials/glass';
 import { OIL } from '../src/materials/oil';
 import { PLANT } from '../src/materials/plant';
 import { installReactions, reactions } from '../src/materials/reactions';
@@ -15,7 +16,7 @@ import { WATER } from '../src/materials/water';
 import { WALL } from '../src/materials/wall';
 import { WOOD } from '../src/materials/wood';
 import { hashGrid } from './hashGrid';
-import { expectPicture, expectWhere, loadPicture } from './picture';
+import { expectPicture, expectWhere, loadPicture, renderPicture } from './picture';
 
 const drop = `
 s
@@ -514,25 +515,24 @@ function chunkAwakeAt(sim: Simulation, x: number, y: number): number {
 }
 
 describe('void', () => {
-  it('clears sand that sits on it in one step and leaves wall and void alone', () => {
+  it('clears sand that sits on it in one step and leaves wall, glass, cloner, and void alone', () => {
     const { sim, region } = loadPicture(
       `
       .s..
-      #vv.
-      ....
+      #vvg
+      .r..
       `,
       { seed: 1, x: 20, y: 20 },
     );
     sim.step(1);
-    expectPicture(
-      sim,
-      `
+    const after = `
       ....
-      #vv.
-      ....
-      `,
-      region,
-    );
+      #vvg
+      .r..
+      `;
+    expectPicture(sim, after, region);
+    sim.step(20);
+    expectPicture(sim, after, region);
   });
 
   it('eats plant, wood, and ice even though they are static', () => {
@@ -765,6 +765,52 @@ describe('cloner', () => {
     expectPicture(sim, full, region);
     sim.step(40);
     expectPicture(sim, full, region);
+  });
+});
+
+describe('glass', () => {
+  it('holds a sand pile the same way a wall floor does', () => {
+    const pile = (floor: string) => {
+      const air = '.'.repeat(9);
+      const rows = Array.from({ length: 14 }, (_, y) => (y < 8 ? '....s....' : air));
+      rows.push(floor.repeat(9));
+      const { sim, region } = loadPicture(rows.join('\n'), { seed: 8, x: 50, onFloor: true });
+      sim.step(200);
+      return { sim, region };
+    };
+    const onWall = pile('#');
+    const onGlass = pile('g');
+    const wallPicture = renderPicture(onWall.sim, onWall.region);
+    expect(renderPicture(onGlass.sim, onGlass.region)).toBe(wallPicture.replace(/#/g, 'g'));
+    expect(countId(onGlass.sim, SAND)).toBe(8);
+    expect(countId(onGlass.sim, GLASS)).toBe(9);
+    // Every grain is inside the picture, above the glass floor.
+    expect(lowest(onGlass.sim, SAND)).toBe(onGlass.region.y + onGlass.region.height - 2);
+  });
+
+  it('holds water in a U-shaped glass container without leaking or moving', () => {
+    const glassTank = tank.replace(/#/g, 'g');
+    const { sim, region } = loadPicture(glassTank, { seed: 2, x: 30, y: 40 });
+    const waterBefore = countId(sim, WATER);
+    const glassBefore: number[] = [];
+    const { world } = sim;
+    for (let i = 0; i < world.type.length; i++) if (world.type[i] === GLASS) glassBefore.push(i);
+    sim.step(800);
+
+    expect(countId(sim, WATER)).toBe(waterBefore);
+    expect(countId(sim, GLASS)).toBe(glassBefore.length);
+    for (const i of glassBefore) expect(world.type[i], `glass at cell ${i}`).toBe(GLASS);
+
+    const { type, width, height } = world;
+    let outside = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (type[y * width + x] !== WATER) continue;
+        const inside = x > region.x && x < region.x + region.width - 1 && y > region.y && y < region.y + region.height - 1;
+        if (!inside) outside += 1;
+      }
+    }
+    expect(outside, 'water leaked out of the glass container').toBe(0);
   });
 });
 
