@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { Simulation } from '../src/core/sim';
 import { CHUNK_SHIFT, World } from '../src/core/world';
+import { CLONER } from '../src/materials/cloner';
 import { FIRE } from '../src/materials/fire';
 import { thermalProducts } from '../src/materials/heat';
 import { ICE } from '../src/materials/ice';
@@ -88,19 +89,23 @@ describe('invariants', () => {
   });
 
   it('walls never move', () => {
+    // Cloners may add new walls. Every wall that was there must still be a wall.
     const sim = sprinkle(12345, 2);
     const before = wallCoordinates(sim.world);
     expect(before.length).toBeGreaterThan(0);
     sim.step(1000);
-    expect(wallCoordinates(sim.world)).toEqual(before);
+    const after = new Set(wallCoordinates(sim.world));
+    for (const spot of before) expect(after.has(spot), `wall at ${spot}`).toBe(true);
   });
 
-  it('void cells never move and are never created or eaten', () => {
+  it('void and cloner cells never move and are never created or removed', () => {
     const sim = sprinkle(12345, 2);
-    const before = idCoordinates(sim.world, VOID);
-    expect(before.length).toBeGreaterThan(0);
+    for (const id of [VOID, CLONER]) {
+      expect(idCoordinates(sim.world, id).length, `id ${id}`).toBeGreaterThan(0);
+    }
+    const before = [VOID, CLONER].map((id) => idCoordinates(sim.world, id));
     sim.step(1000);
-    expect(idCoordinates(sim.world, VOID)).toEqual(before);
+    expect([VOID, CLONER].map((id) => idCoordinates(sim.world, id))).toEqual(before);
   });
 
   it('wakes a sleeping chunk the same way as a grid that never sleeps', () => {
@@ -152,6 +157,10 @@ describe('invariants', () => {
         [32, 95, VOID],
         [31, 95, VOID],
         [32, 96, VOID],
+        // Cloners on the row above (unlatched until sand is beside them) and in the pile.
+        [64, 95, CLONER],
+        [63, 95, CLONER],
+        [64, 96, CLONER],
       ];
       for (const [x, y] of paints) {
         expect(chunkAwake(sleeping.world, x, y), `seed ${seed} (${x},${y}) was already awake`).toBe(0);
@@ -200,9 +209,14 @@ function reactingIds(): Set<number> {
   }
   for (const id of thermalProducts()) ids.add(id);
   // Void deletes every neighbour that is not one of these fixtures.
-  const voidImmune = new Set<number>([EMPTY, WALL, VOID]);
+  const voidImmune = new Set<number>([EMPTY, WALL, VOID, CLONER]);
   if (materials.some((material) => material.id === VOID)) {
     for (const material of materials) if (!voidImmune.has(material.id)) ids.add(material.id);
+  }
+  // A cloner copies any id except empty, void, and cloner, walls included.
+  const unlatchable = new Set<number>([EMPTY, VOID, CLONER]);
+  if (materials.some((material) => material.id === CLONER)) {
+    for (const material of materials) if (!unlatchable.has(material.id)) ids.add(material.id);
   }
   return ids;
 }

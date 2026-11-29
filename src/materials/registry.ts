@@ -1,5 +1,6 @@
 import { bindDispatch, installDensities, type Archetype, type CustomRestCost, type CustomUpdate } from './archetypes';
 import { ash } from './ash';
+import { cloner } from './cloner';
 import { fire } from './fire';
 import { installHeat } from './heat';
 import { ice } from './ice';
@@ -80,6 +81,7 @@ export const materials: readonly MaterialDef[] = [
   ice,
   snow,
   voidMaterial,
+  cloner,
 ];
 
 const byId: Array<MaterialDef | undefined> = [];

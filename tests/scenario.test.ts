@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Simulation } from '../src/core/sim';
 import { CHUNK_SHIFT } from '../src/core/world';
 import { ASH } from '../src/materials/ash';
+import { CLONER } from '../src/materials/cloner';
 import { FIRE } from '../src/materials/fire';
 import { OIL } from '../src/materials/oil';
 import { PLANT } from '../src/materials/plant';
@@ -591,6 +592,179 @@ describe('void', () => {
       }
     }
     expect(countId(sim, WALL)).toBe(8);
+  });
+});
+
+function filledCount(sim: Simulation): number {
+  let count = 0;
+  const { type } = sim.world;
+  for (let i = 0; i < type.length; i++) if (type[i] !== EMPTY) count += 1;
+  return count;
+}
+
+describe('cloner', () => {
+  it('latches sand and fills every empty neighbour with sand', () => {
+    const { sim, region } = loadPicture(
+      `
+      .....
+      ..s..
+      ..r..
+      .....
+      `,
+      { seed: 1, x: 20, y: 20 },
+    );
+    sim.step(1);
+    expectPicture(
+      sim,
+      `
+      .....
+      ..s..
+      .srs.
+      ..s..
+      `,
+      region,
+    );
+    const after = countId(sim, SAND);
+    sim.step(20);
+    expect(countId(sim, SAND)).toBeGreaterThan(after);
+    expect(sim.world.type[sim.world.index(region.x + 2, region.y + 2)]).toBe(CLONER);
+    expect(countId(sim, CLONER)).toBe(1);
+    expectWhere(sim, (id) => id === EMPTY || id === SAND || id === CLONER, 'cloner copied something else');
+  });
+
+  it('stays unlatched next to only void and another cloner', () => {
+    const picture = `
+      .....
+      .vrr.
+      .....
+      `;
+    const { sim, region } = loadPicture(picture, { seed: 2, x: 20, y: 20 });
+    sim.step(20);
+    expectPicture(sim, picture, region);
+    expect(filledCount(sim)).toBe(3);
+  });
+
+  it('keeps its first latch when a different material arrives later', () => {
+    const { sim, region } = loadPicture(
+      `
+      ####
+      #s##
+      #r.#
+      ####
+      `,
+      { seed: 3, x: 20, y: 20 },
+    );
+    sim.step(1);
+    expectPicture(
+      sim,
+      `
+      ####
+      #s##
+      #rs#
+      ####
+      `,
+      region,
+    );
+    sim.setCell(region.x + 1, region.y + 1, WATER);
+    sim.setCell(region.x + 2, region.y + 2, EMPTY);
+    sim.step(5);
+    expectPicture(
+      sim,
+      `
+      ####
+      #w##
+      #rs#
+      ####
+      `,
+      region,
+    );
+  });
+
+  it('starts unlatched when painted, even over a latched cloner', () => {
+    const { sim, region } = loadPicture(
+      `
+      ####
+      #s##
+      #r.#
+      ####
+      `,
+      { seed: 4, x: 20, y: 20 },
+    );
+    sim.step(1);
+    expect(sim.world.type[sim.world.index(region.x + 2, region.y + 2)]).toBe(SAND);
+    sim.setCell(region.x + 1, region.y + 2, CLONER);
+    sim.setCell(region.x + 1, region.y + 1, WATER);
+    sim.setCell(region.x + 2, region.y + 2, EMPTY);
+    sim.step(5);
+    expectPicture(
+      sim,
+      `
+      ####
+      #w##
+      #rw#
+      ####
+      `,
+      region,
+    );
+
+    const lone = new Simulation(5);
+    lone.setCell(60, 60, CLONER);
+    lone.step(20);
+    expect(filledCount(lone)).toBe(1);
+    lone.setCell(60, 59, OIL);
+    lone.step(1);
+    expect(countId(lone, OIL)).toBe(4);
+  });
+
+  it('latches a wall, spawns walls into empty cells, and never overwrites a filled cell', () => {
+    const { sim, region } = loadPicture(
+      `
+      #####
+      #.#.#
+      #wr.#
+      #####
+      `,
+      { seed: 6, x: 20, y: 20 },
+    );
+    sim.step(1);
+    const latched = `
+      #####
+      #.#.#
+      #wr##
+      #####
+      `;
+    expectPicture(sim, latched, region);
+    sim.step(20);
+    expectPicture(sim, latched, region);
+  });
+
+  it('sleeps once boxed in and spawns again after a neighbour is cleared', () => {
+    const { sim, region } = loadPicture(
+      `
+      #####
+      #.s.#
+      #.r.#
+      #...#
+      #####
+      `,
+      { seed: 7, x: 32, y: 32 },
+    );
+    const full = `
+      #####
+      #.s.#
+      #srs#
+      #sss#
+      #####
+      `;
+    sim.step(40);
+    expectPicture(sim, full, region);
+    expect(chunkAwakeAt(sim, region.x + 2, region.y + 2), 'boxed cloner never slept').toBe(0);
+
+    sim.setCell(region.x + 3, region.y + 2, EMPTY);
+    sim.step(1);
+    expectPicture(sim, full, region);
+    sim.step(40);
+    expectPicture(sim, full, region);
   });
 });
 

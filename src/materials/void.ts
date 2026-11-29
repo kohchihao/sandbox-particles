@@ -6,6 +6,8 @@ import { EMPTY } from './sand';
 import { WALL } from './wall';
 
 export const VOID = 15;
+/** Numeric because cloner.ts imports this file. */
+const CLONER = 16;
 
 /** Orthogonal neighbours in the same order as heat: up, right, down, left. */
 const DIRS = [
@@ -20,6 +22,7 @@ const immune = new Uint8Array(256);
 immune[EMPTY] = 1;
 immune[WALL] = 1;
 immune[VOID] = 1;
+immune[CLONER] = 1;
 
 function eats(id: number): boolean {
   return immune[id] === 0;
